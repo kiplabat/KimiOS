@@ -1,0 +1,27 @@
+[Unit]
+Description=KimiOS virtual memory: a swap file on the drive, used after the compressed memory
+Documentation=https://github.com/kiplabat/KimiOS/blob/main/README.md
+# 0.18.0: Fedora swaps into compressed memory only (zram, at most 8 GB). This adds a swap file at /var/swap with a
+# lower priority, sized by /etc/kimios/swap.conf (size=auto, 16G or off). A model's file is mapped from the drive
+# and is never in swap; what moves there is what programs wrote themselves, out of the way of the models.
+After=local-fs.target systemd-zram-setup@zram0.service
+ConditionPathIsReadWrite=/var
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/kimios/kimi-swap ensure
+RuntimeDirectory=kimios-swap
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ReadWritePaths=/var
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

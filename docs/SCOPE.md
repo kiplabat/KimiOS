@@ -426,6 +426,12 @@ outside KimiOS:
   - 0.17.0 (with KimiLM 2.37.0): KimiLM's engine is the package `kimilm` and its settings are `KIMILM_*` (they
     were `dva` and `DVA_*`). The service starts `python -m kimilm`, and `kimios-headless` writes `KIMILM_TOKEN`; a
     `DVA_TOKEN` written by an earlier KimiOS is still read, and `rotate` replaces it.
+  - 0.18.0 (with KimiLM 2.52.0): virtual memory on the drive. `kimi-swap.service` keeps a swap file at
+    `/var/swap/swapfile` (its own subvolume on btrfs) and switches it on with a lower priority than the compressed
+    memory, so the drive is used only when zram is full. Size from `/etc/kimios/swap.conf` (`size=auto`: as much
+    as memory, at most 32 GB, at most a quarter of the free space, 20 GB left free); `kimios-swap status | set |
+    off`. Its state is in `/run/kimios-swap/status.json` and in the `system_status` tool. A model's file is
+    mapped from the drive and never swapped; the swap file is for the memory programs write themselves.
 
 ---
 

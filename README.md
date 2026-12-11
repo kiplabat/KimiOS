@@ -35,6 +35,26 @@ processor and graphics power from RAPL, fans, slowing down for heat, and KimiLM'
 systemctl status kimi-telemetry
 ```
 
+### Virtual memory on the drive (0.18.0)
+
+Fedora swaps into compressed memory only (zram, at most 8 GB). KimiOS adds a swap file on the drive at
+`/var/swap/swapfile`, used after the compressed memory is full: as large as the computer's memory, at most 32 GB,
+at most a quarter of the drive's free space, and never leaving under 20 GB free. On an encrypted drive it is
+inside the encryption.
+
+```bash
+kimios-swap status            # what is on, how large, how much is in use
+sudo kimios-swap set 16G      # another size (or: auto)
+sudo kimios-swap off          # remove it
+```
+
+What it does for models: a model's file is mapped from the drive and is never in swap; the kernel reads the parts
+in use and drops them when memory is short. That is what lets a sparse (mixture-of-experts) model larger than
+memory run at all. The swap file holds the other memory (a model's context, KimiLM, the browser), so that it can
+move out of the way of a large model, and a moment of shortage slows the computer down instead of ending a model
+server. The drive is far slower than memory: a model whose working parts do not fit in memory is slow whatever
+the swap. KimiLM's slice still keeps models to 70 % of memory (`kimilm.slice`).
+
 See what KimiOS found on the machine:
 
 ```bash

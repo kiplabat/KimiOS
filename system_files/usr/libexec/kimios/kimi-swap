@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -I
+# KimiOS 0.18.0: virtual memory on the drive (kimios_swap). `ensure` runs as root when the computer starts;
+# `status` is for anyone; `set` and `off` need sudo.
+import sys
+sys.path.insert(0, "/usr/libexec/kimios")
+import kimios_swap  # noqa: E402
+
+sys.exit(kimios_swap.main())
