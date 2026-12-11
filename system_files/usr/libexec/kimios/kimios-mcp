@@ -29,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "0.17.0"
+VERSION = "0.18.0"
 ROOT = Path(os.environ.get("KIMIOS_ROOT", "/"))        # tests point this at a fake /sys and /proc
 HARDWARE_JSON = Path(os.environ.get("KIMIOS_HARDWARE_JSON", "/var/lib/kimios/hardware.json"))
 TELEMETRY_JSON = Path(os.environ.get("KIMIOS_TELEMETRY_JSON", "/run/kimios/telemetry.json"))   # kimi-telemetry (0.6.0)
@@ -345,6 +345,15 @@ def _disks():
     return out
 
 
+def _swap_file(root):
+    try:
+        state = json.loads((root / "run/kimios-swap/status.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return {k: state.get(k) for k in ("on", "size_gb", "used_gb", "setting", "compressed_gb", "drive_gb", "error")
+            if state.get(k) is not None}
+
+
 def tool_system_status():
     root = ROOT
     mem = _meminfo(root)
@@ -354,7 +363,9 @@ def tool_system_status():
     return {
         "os": os_release.get("PRETTY_NAME", "").strip('"'),
         "memory": {"total_gb": _gb(mem.get("MemTotal")), "available_gb": _gb(mem.get("MemAvailable")),
-                   "swap_free_gb": _gb(mem.get("SwapFree"))},
+                   "swap_free_gb": _gb(mem.get("SwapFree")), "swap_total_gb": _gb(mem.get("SwapTotal")),
+                   # 0.18.0: the swap file on the drive (kimi-swap): on, its size, and any problem making it
+                   "swap_file": _swap_file(root)},
         "kimilm_memory": _kimilm_slice(root),
         "load_average": [float(x) for x in load] if load else None,
         "cpu_threads": os.cpu_count(),
