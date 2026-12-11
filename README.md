@@ -11,6 +11,9 @@ image that is replaced as a whole and can be rolled back with one reboot.
 **Status:** Phase 1 done; Phase 2 started (the tool server, a first software registry). See
 [docs/SCOPE.md](docs/SCOPE.md) for the full plan.
 
+> **Kimi — We are here.** KimiOS and KimiLM were opened to the world on 4 December 2026, the day Kimi was born.
+> [Read the story](STORY.md).
+
 ## Try it
 
 On a machine running Fedora Silverblue 45:
