@@ -1,0 +1,24 @@
+[Unit]
+Description=KimiOS drive health: btrfs error counters, SMART and the kernel's log, in words
+Documentation=https://github.com/kiplabat/KimiOS/blob/main/README.md
+# 0.19.0: a drive that loses or changes data does not say so; this looks where it first shows and writes
+# /run/kimios-health/status.json (world-readable). Before kimi-swap: the swap file stays off a drive with problems.
+After=local-fs.target systemd-journald.service
+Before=kimi-swap.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/kimios/kimi-health check
+RuntimeDirectory=kimios-health
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

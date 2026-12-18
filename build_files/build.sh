@@ -14,6 +14,7 @@ PACKAGES=(
   libimobiledevice-utils usbmuxd    # ideviceinfo for iPhones and iPads
   ddcutil                           # an external display's brightness and input (DDC/CI)
   btrfs-progs                       # 0.11.0: snapshots of the home folder before risky actions (kimi-snapshot)
+  smartmontools                     # 0.19.0: what the drives report about themselves (kimi-health)
 )
 if [[ "${PROFILE}" == desktop ]]; then
   PACKAGES+=(cage)                  # kiosk Wayland compositor for the KimiOS session
@@ -41,7 +42,8 @@ chmod 0755 /usr/libexec/kimios/kimios-session /usr/libexec/kimios/kimi-hwprobe /
   /usr/libexec/kimios/kimi-telemetry /usr/libexec/kimios/kimi-simbench /usr/libexec/kimios/kimi-envelope \
   /usr/libexec/kimios/kimios-device /usr/libexec/kimios/kimios-envelope-setup /usr/libexec/kimios/kimi-snapshot \
   /usr/libexec/kimios/kimios-snapshot /usr/libexec/kimios/kimios-registry /usr/libexec/kimios/kimios-headless \
-  /usr/libexec/kimios/kimi-swap
+  /usr/libexec/kimios/kimi-swap /usr/libexec/kimios/kimi-health
+ln -sf /usr/libexec/kimios/kimi-health /usr/bin/kimios-health   # 0.19.0: is the drive keeping what is written (status, check)
 ln -sf /usr/libexec/kimios/kimi-swap /usr/bin/kimios-swap   # 0.18.0: virtual memory on the drive (status, set, off)
 ln -sf /usr/libexec/kimios/kimios-registry /usr/bin/kimios-registry   # 0.12.0: what installed software can do
 ln -sf /usr/libexec/kimios/kimios-snapshot /usr/bin/kimios-snapshot   # 0.11.0: snapshots and one-step undo
@@ -83,5 +85,6 @@ systemctl --global enable kimios-toolbox.service   # 0.8.0: KimiLM's toolbox, ma
 systemctl enable kimi-simbench.service kimi-envelope.service   # 0.9.0: simulated devices and the guard
 python3 /tmp/build_files/sign_policy.py   # 0.13.0: KimiOS images must be signed, once the public key is here
 systemctl enable kimi-snapshot.service   # 0.11.0: snapshots of the home folder before risky actions
-systemctl enable kimi-swap.service   # 0.18.0: a swap file on the drive, used after the compressed memory
+systemctl enable kimi-swap.service   # 0.18.0: a swap file on the drive; 0.19.0: only when switched on
+systemctl enable kimi-health.service kimi-health.timer   # 0.19.0: drive health at start-up and every six hours
 systemctl enable kimios-envelope-setup.service   # 0.11.0: their user and driver store (systems updated from 0.9.0)

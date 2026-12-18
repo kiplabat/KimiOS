@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -I
+# KimiOS 0.19.0: is the drive keeping what is written to it (kimios_health). `check` runs as root when the
+# computer starts and every six hours; `status` is for anyone.
+import sys
+sys.path.insert(0, "/usr/libexec/kimios")
+import kimios_health  # noqa: E402
+
+sys.exit(kimios_health.main())

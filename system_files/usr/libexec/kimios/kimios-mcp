@@ -29,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "0.18.0"
+VERSION = "0.19.0"
 ROOT = Path(os.environ.get("KIMIOS_ROOT", "/"))        # tests point this at a fake /sys and /proc
 HARDWARE_JSON = Path(os.environ.get("KIMIOS_HARDWARE_JSON", "/var/lib/kimios/hardware.json"))
 TELEMETRY_JSON = Path(os.environ.get("KIMIOS_TELEMETRY_JSON", "/run/kimios/telemetry.json"))   # kimi-telemetry (0.6.0)
@@ -350,8 +350,24 @@ def _swap_file(root):
         state = json.loads((root / "run/kimios-swap/status.json").read_text())
     except (OSError, ValueError):
         return None
-    return {k: state.get(k) for k in ("on", "size_gb", "used_gb", "setting", "compressed_gb", "drive_gb", "error")
+    return {k: state.get(k) for k in ("on", "size_gb", "used_gb", "setting", "compressed_gb", "drive_gb", "error",
+                                      "why")
             if state.get(k) is not None}
+
+
+def _drive_health(root):
+    """0.19.0: what kimi-health found (btrfs error counters, SMART, the kernel's log): ok, problems, notes."""
+    try:
+        state = json.loads((root / "run/kimios-health/status.json").read_text())
+    except (OSError, ValueError):
+        return None
+    out = {"ok": bool(state.get("ok")), "problems": state.get("problems") or [], "notes": state.get("notes") or []}
+    if state.get("checked"):
+        out["checked_minutes_ago"] = max(0, int((time.time() - float(state["checked"])) // 60))
+    if out["problems"]:
+        out["advice"] = ("Tell the person plainly, and to copy what matters to another drive now: hardware that "
+                         "reports errors loses data without warning. `kimios-health` shows the same.")
+    return out
 
 
 def tool_system_status():
@@ -374,6 +390,7 @@ def tool_system_status():
         "temperatures": _temperatures(root)[:8],
         "network": _network(root),
         "disks": _disks(),
+        "drive_health": _drive_health(root),
     }
 
 
@@ -929,7 +946,8 @@ TOOLS = {
                 "unclaimed or all.",
                 _schema({"section": {"enum": ["summary", "devices", "unclaimed", "all"]}}), _ann(True)),
     "system_status": (tool_system_status, "Right now: memory free and used by KimiLM, CPU load, battery and "
-                      "charger, temperatures, network, disk space, OS version.", _schema(), _ann(True)),
+                      "charger, temperatures, network, disk space, drive health (errors the drive, the file "
+                      "system or the kernel reported), OS version.", _schema(), _ann(True)),
     "performance": (tool_performance, "How busy the computer is right now: processor (measured), memory, graphics "
                     "busy time, power in watts, fans, CPU temperature and whether it is slowing down for heat. Use it "
                     "for 'why is it slow', 'what is using my computer' or before starting heavy work.", _schema(),

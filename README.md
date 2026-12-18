@@ -37,14 +37,20 @@ systemctl status kimi-telemetry
 
 ### Virtual memory on the drive (0.18.0)
 
-Fedora swaps into compressed memory only (zram, at most 8 GB). KimiOS adds a swap file on the drive at
+Fedora swaps into compressed memory only (zram, at most 8 GB). KimiOS can add a swap file on the drive at
 `/var/swap/swapfile`, used after the compressed memory is full: as large as the computer's memory, at most 32 GB,
 at most a quarter of the drive's free space, and never leaving under 20 GB free. On an encrypted drive it is
 inside the encryption.
 
+Since 0.19.0 it is **off until you switch it on**, and it stays off while `kimios-health` has a problem on
+record. Swap is memory kept on the drive with nothing to check it by: a drive that loses or changes what is
+written to it gives changed memory back, and programs that had nothing wrong with them end. Switch it on for a
+drive you trust. A computer updated from 0.18.0 that never chose a size has its swap file removed at the next
+start.
+
 ```bash
 kimios-swap status            # what is on, how large, how much is in use
-sudo kimios-swap set 16G      # another size (or: auto)
+sudo kimios-swap set auto     # switch it on (or a size: 16G)
 sudo kimios-swap off          # remove it
 ```
 
@@ -54,6 +60,29 @@ memory run at all. The swap file holds the other memory (a model's context, Kimi
 move out of the way of a large model, and a moment of shortage slows the computer down instead of ending a model
 server. The drive is far slower than memory: a model whose working parts do not fit in memory is slow whatever
 the swap. KimiLM's slice still keeps models to 70 % of memory (`kimilm.slice`).
+
+### Drive health, and a computer that stops answering (0.19.0)
+
+A drive that loses or changes data does not say so: programs crash, the file system stops being readable, and the
+system has to be installed again. `kimi-health` looks where such a fault first shows, when the computer starts and
+every six hours: the error counters btrfs keeps for its drive, what each drive reports about itself (SMART), and
+the drive, file-system and hardware errors in the kernel's log of this start and of the one before.
+
+```bash
+kimios-health                 # no problems found, or the problems in words (exit code 3 when there are any)
+sudo kimios-health check      # look again now
+journalctl -k -b -1 -p err    # what the kernel logged before the last shutdown
+```
+
+Agents see the same in `system_status` (`drive_health`). With a problem on record: copy what matters to another
+drive first, then find the cause (`sudo smartctl -a /dev/sda`, the firmware's memory test). btrfs keeps its
+counters until they are set back: `sudo btrfs device stats -z /var` after a repair.
+
+When the computer stops answering, do not hold the power button: that cuts the drive off in the middle of its
+writes. Hold **Alt** and **PrtSc** (SysRq) and press a letter; the kernel hears it whatever the desktop is doing:
+
+- **F** ends the program that uses the most memory. This is usually enough when a model has filled the memory.
+- **S**, then **U**, then **B** saves what is in memory, makes the drives read-only and restarts.
 
 See what KimiOS found on the machine:
 

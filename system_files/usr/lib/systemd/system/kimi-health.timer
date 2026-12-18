@@ -1,0 +1,12 @@
+[Unit]
+Description=KimiOS drive health, every six hours
+Documentation=https://github.com/kiplabat/KimiOS/blob/main/README.md
+
+[Timer]
+# six hours after each check (the first one is made at start-up by kimi-health.service itself)
+OnBootSec=15min
+OnUnitActiveSec=6h
+AccuracySec=10min
+
+[Install]
+WantedBy=timers.target

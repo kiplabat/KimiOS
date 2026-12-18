@@ -4,7 +4,8 @@ Documentation=https://github.com/kiplabat/KimiOS/blob/main/README.md
 # 0.18.0: Fedora swaps into compressed memory only (zram, at most 8 GB). This adds a swap file at /var/swap with a
 # lower priority, sized by /etc/kimios/swap.conf (size=auto, 16G or off). A model's file is mapped from the drive
 # and is never in swap; what moves there is what programs wrote themselves, out of the way of the models.
-After=local-fs.target systemd-zram-setup@zram0.service
+# 0.19.0: off unless switched on (sudo kimios-swap set auto), and after kimi-health: not onto a drive with problems.
+After=local-fs.target systemd-zram-setup@zram0.service kimi-health.service
 ConditionPathIsReadWrite=/var
 
 [Service]

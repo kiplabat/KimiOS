@@ -11,9 +11,15 @@ move out of the way of a model that is larger than memory, and a moment of short
 instead of ending a model server.
 
 The file: /var/swap/swapfile (its own subvolume on btrfs, so snapshots never hold it). On an encrypted drive it is
-inside the encryption. Size: `size=` in /etc/kimios/swap.conf, "auto" by default: as much as the computer's
-memory, at most 32 GB, at most a quarter of the drive's free space, and never leaving under 20 GB free. "off"
-removes it. Nothing here supports hibernation."""
+inside the encryption. Size: `size=` in /etc/kimios/swap.conf: "auto" is as much as the computer's memory, at
+most 32 GB, at most a quarter of the drive's free space, and never leaving under 20 GB free. "off" removes it.
+Nothing here supports hibernation.
+
+0.19.0: off unless it is switched on (`sudo kimios-swap set auto`), and left off while kimi-health has a problem
+with the drive or the computer on record. Swap is memory kept on the drive with nothing to check it by: a drive
+that loses or changes what is written returns changed memory, and programs with nothing wrong with them end
+(the first one being the start of a kernel panic). A computer updated from 0.18.0 that never chose a size has its
+swap file removed at the next start; `health=ignore` in the configuration uses the drive whatever its record."""
 import json
 import os
 import shutil
@@ -25,6 +31,8 @@ CONF = Path("/etc/kimios/swap.conf")
 DIR = Path("/var/swap")
 FILE = DIR / "swapfile"
 STATE = Path("/run/kimios-swap/status.json")
+HEALTH = Path("/run/kimios-health/status.json")      # 0.19.0: kimi-health's record of the drive (kimios_health)
+DEFAULT = "off"                                      # 0.19.0: the drive is swapped to by choice (0.18.0: auto)
 MEMINFO, SWAPS, MOUNTS = Path("/proc/meminfo"), Path("/proc/swaps"), Path("/proc/mounts")
 PRIORITY = 10               # after zram (100), before a swap with no priority (negative)
 GB = 2**30
@@ -41,7 +49,7 @@ def run(cmd):
 
 
 def conf():
-    out = {"size": "auto"}
+    out = {"size": DEFAULT}
     try:
         for line in CONF.read_text().splitlines():
             line = line.split("#")[0].strip()
@@ -117,7 +125,7 @@ def wanted(setting, ram, free, have=0):
     room = free + have
     size = parse_size(setting)
     if size == 0:
-        return 0, "switched off in /etc/kimios/swap.conf"
+        return 0, "off: `sudo kimios-swap set auto` (or a size, as 16G) switches it on"
     if size is None:
         size = min(ram, CAP, room // QUARTER, room - KEEP_FREE)
         size = (size // GB) * GB
@@ -146,6 +154,17 @@ def active():
 
 def is_on():
     return any(a["name"] == str(FILE) for a in active())
+
+
+def drive_trouble():
+    """0.19.0: the problems kimi-health has on record ([] when there are none, when it has not looked, or when
+    the configuration says health=ignore)."""
+    if conf().get("health") == "ignore":
+        return []
+    try:
+        return [str(p) for p in json.loads(HEALTH.read_text()).get("problems") or []]
+    except (OSError, ValueError, AttributeError):
+        return []
 
 
 def make(size):
@@ -202,7 +221,7 @@ def status(error=None, why=None):
     areas = active()
     mine = next((a for a in areas if a["name"] == str(FILE)), None)
     out = {"file": str(FILE), "on": bool(mine), "size_gb": round((mine or {}).get("size", file_size()) / GB, 1),
-           "used_gb": round((mine or {}).get("used", 0) / GB, 2), "setting": conf().get("size", "auto"),
+           "used_gb": round((mine or {}).get("used", 0) / GB, 2), "setting": conf().get("size", DEFAULT),
            "memory_gb": round(memory() / GB, 1),
            "compressed_gb": round(sum(a["size"] for a in areas if a["kind"] == "zram") / GB, 1),
            "drive_gb": round(sum(a["size"] for a in areas if a["kind"] != "zram") / GB, 1),
@@ -235,10 +254,15 @@ def ensure():
         return save(status(error=str(exc)))
     have = file_size()
     error = None
-    if size == 0:
-        if have and parse_size(conf().get("size")) == 0:       # asked for: remove it. Too little room: keep what is there
-            error = remove()
-        elif have and not is_on():
+    if size == 0 and have and parse_size(conf().get("size")) == 0:     # off, or never switched on: remove it
+        return save(status(error=remove(), why=why))
+    trouble = drive_trouble()
+    if trouble and not is_on() and (size or have):               # 0.19.0: not onto a drive with problems on record
+        return save(status(why=f"left off: kimios-health has a problem on record ({trouble[0]}). Memory swapped "
+                               "to a drive that loses or changes data ends running programs. To use the drive "
+                               "anyway: health=ignore in /etc/kimios/swap.conf"))
+    if size == 0:                                                # too little room: keep what is there
+        if have and not is_on():
             code, out = run(["swapon", "--priority", str(PRIORITY), str(FILE)])
             error = None if code == 0 else f"swapon failed: {out}"
         return save(status(error=error, why=why))
@@ -266,7 +290,7 @@ def set_size(text):
     try:
         lines = [ln for ln in CONF.read_text().splitlines() if not ln.split("#")[0].strip().lower().startswith("size")]
     except OSError:
-        lines = ["# KimiOS virtual memory (kimios-swap): size=auto, size=16G or size=off"]
+        lines = ["# KimiOS virtual memory (kimios-swap): size=auto, size=16G or size=off (off when not set)"]
     CONF.write_text("\n".join(lines + [f"size={str(text).strip()}"]) + "\n")
     return ensure()
 
