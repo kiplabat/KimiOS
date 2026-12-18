@@ -1,5 +1,6 @@
 """0.18.0: virtual memory on the drive (kimios_swap). The programs that need root (btrfs, mkswap, swapon, swapoff)
-are stood in for; sizes, decisions, the files written and the commands asked for are the real code."""
+are stood in for; sizes, decisions, the files written and the commands asked for are the real code.
+0.19.0: off unless switched on, and left off while kimi-health has a problem on record."""
 import importlib.machinery
 import importlib.util
 import io
@@ -27,9 +28,12 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.old = (S.CONF, S.DIR, S.FILE, S.STATE, S.MEMINFO, S.SWAPS, S.MOUNTS, S.run, S.free_space, S.LEAST,
-                    S.KEEP_FREE)
+                    S.KEEP_FREE, S.HEALTH)
         S.CONF, S.DIR = root / "etc/kimios/swap.conf", root / "var/swap"
         S.FILE, S.STATE = S.DIR / "swapfile", root / "run/kimios-swap/status.json"
+        S.HEALTH = root / "run/kimios-health/status.json"
+        S.CONF.parent.mkdir(parents=True)
+        S.CONF.write_text("size=auto\n")              # 0.19.0: switched on by choice; these tests made the choice
         S.MEMINFO, S.SWAPS, S.MOUNTS = root / "proc/meminfo", root / "proc/swaps", root / "proc/mounts"
         (root / "proc").mkdir()
         (root / "var").mkdir()
@@ -44,7 +48,7 @@ class Base(unittest.TestCase):
 
     def tearDown(self):
         (S.CONF, S.DIR, S.FILE, S.STATE, S.MEMINFO, S.SWAPS, S.MOUNTS, S.run, S.free_space, S.LEAST,
-         S.KEEP_FREE) = self.old
+         S.KEEP_FREE, S.HEALTH) = self.old
         self.tmp.cleanup()
 
     def fake_run(self, cmd):
@@ -184,11 +188,72 @@ class BtrfsTest(Base):
         self.assertIn("not a size", err.getvalue())
 
 
+class ByChoiceTest(Base):
+    """0.19.0: the drive is swapped to only when someone switched it on, and never while it has problems on record."""
+
+    def health(self, problems):
+        S.HEALTH.parent.mkdir(parents=True, exist_ok=True)
+        S.HEALTH.write_text(json.dumps({"ok": not problems, "problems": problems}))
+
+    def test_nothing_is_made_until_it_is_switched_on(self):
+        S.CONF.unlink()                                                        # a new computer: no configuration
+        state = S.ensure()
+        self.assertEqual(self.names(), [])
+        self.assertFalse(state["on"])
+        self.assertEqual(state["setting"], "off")
+        self.assertIn("kimios-swap set auto", state["why"])
+        with mock.patch("os.geteuid", return_value=0), redirect_stdout(io.StringIO()):
+            self.assertEqual(S.main(["set", "auto"]), 0)
+        self.assertEqual(self.names(), ["btrfs subvolume create", "btrfs filesystem mkswapfile", "swapon"])
+        self.assertTrue(S.status()["on"])
+
+    def test_a_computer_updated_from_0_18_loses_the_file_it_never_asked_for(self):
+        S.ensure()                                                             # as 0.18.0 made it: 31 GB, on
+        self.assertTrue(S.FILE.exists())
+        S.CONF.unlink()                                                        # 0.18.0 wrote no configuration for auto
+        S.SWAPS.write_text("Filename\tType\tSize\tUsed\tPriority\n" + self.zram)      # the start after the update
+        self.calls.clear()
+        state = S.ensure()
+        self.assertEqual(self.names(), [])                                     # not switched on, not made again
+        self.assertFalse(S.FILE.exists())
+        self.assertFalse(state["on"])
+        self.assertEqual(state["drive_gb"], 0.0)
+
+    def test_a_drive_with_problems_on_record_is_not_swapped_to(self):
+        self.health(["the file system on /dev/mapper/luks-1 has counted 3 blocks from the wrong time"])
+        state = S.ensure()
+        self.assertEqual(self.names(), [])                                     # no file made, nothing switched on
+        self.assertFalse(state["on"])
+        self.assertIn("left off", state["why"])
+        self.assertIn("blocks from the wrong time", state["why"])
+        self.assertNotIn("error", state)                                       # a decision, not a failure
+        # a file made while the drive was sound stays off too, and stays on the drive
+        self.health([])
+        S.ensure()
+        S.SWAPS.write_text("Filename\tType\tSize\tUsed\tPriority\n" + self.zram)
+        self.health(["sda reports that it is failing (SMART)"])
+        self.calls.clear()
+        self.assertFalse(S.ensure()["on"])
+        self.assertEqual(self.names(), [])
+        self.assertTrue(S.FILE.exists())
+        # the owner's word goes: health=ignore
+        S.CONF.write_text("size=auto\nhealth=ignore\n")
+        self.assertTrue(S.ensure()["on"])
+        self.assertEqual(self.names(), ["swapon"])
+
+    def test_no_record_or_a_clean_one_changes_nothing(self):
+        self.assertTrue(S.ensure()["on"])                                      # kimi-health has not looked yet
+        S.SWAPS.write_text("Filename\tType\tSize\tUsed\tPriority\n" + self.zram)
+        self.health([])
+        self.assertTrue(S.ensure()["on"])
+        S.HEALTH.write_text("not json")
+        self.assertEqual(S.drive_trouble(), [])
+
+
 class OtherFilesystemTest(Base):
     kind = "ext4"
 
     def test_on_ext4_the_file_is_allocated_and_formatted(self):
-        S.CONF.parent.mkdir(parents=True)
         S.CONF.write_text("# chosen by hand\nsize=64M\n")
         state = S.ensure()
         self.assertEqual(self.names(), ["mkswap", "swapon"])
@@ -203,6 +268,7 @@ class ShippedTest(unittest.TestCase):
         unit = (REPO / "system_files/usr/lib/systemd/system/kimi-swap.service").read_text()
         self.assertIn("ExecStart=/usr/libexec/kimios/kimi-swap ensure", unit)
         self.assertIn("systemd-zram-setup@zram0.service", unit)
+        self.assertIn("kimi-health.service", unit)                             # 0.19.0: after the drive was looked at
         self.assertIn("RuntimeDirectoryPreserve=yes", unit)
         build = (REPO / "build_files/build.sh").read_text()
         self.assertIn("systemctl enable kimi-swap.service", build)
@@ -229,7 +295,6 @@ class ShippedTest(unittest.TestCase):
         self.assertAlmostEqual(memory["swap_total_gb"], 39.0, places=0)
         self.assertEqual(memory["swap_file"], {"on": True, "size_gb": 31.0, "used_gb": 0.2, "setting": "auto",
                                                "compressed_gb": 8.0, "drive_gb": 31.0})
-        self.assertEqual(mcp.VERSION, "0.18.0")
 
 
 if __name__ == "__main__":

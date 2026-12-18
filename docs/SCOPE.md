@@ -432,6 +432,21 @@ outside KimiOS:
     as memory, at most 32 GB, at most a quarter of the free space, 20 GB left free); `kimios-swap status | set |
     off`. Its state is in `/run/kimios-swap/status.json` and in the `system_status` tool. A model's file is
     mapped from the drive and never swapped; the swap file is for the memory programs write themselves.
+  - 0.19.0: a drive that cannot be trusted. On the reference laptop the file system was lost twice within days of
+    0.18.0, under memory-heavy work, the second time with a kernel panic as the first process ended (signal 11);
+    Windows had lost its registry on the same drive in November. What these have in common is memory paged to that
+    drive.
+    - The swap file is **off unless switched on** (`sudo kimios-swap set auto`); a computer updated from 0.18.0
+      that never chose a size has it removed at the next start.
+    - `kimi-health.service` (at start-up, before `kimi-swap`, and every six hours by `kimi-health.timer`) reads
+      btrfs's error counters, SMART (`smartmontools` is in the image) and the kernel's log of this start and the
+      one before, and writes `/run/kimios-health/status.json`: `kimios-health status | check`, and `drive_health`
+      in the `system_status` tool. A plugged-in drive's faults are said, not held against the computer.
+    - While a problem is on record the swap file stays off (`health=ignore` in `/etc/kimios/swap.conf` overrides).
+    - `kernel.sysrq = 244`: a computer that stopped answering can be freed (Alt+SysRq+F) or restarted with its
+      writes saved (S, U, B) instead of by the power button.
+    - Not yet: KimiLM showing a `drive_health` problem by itself; a periodic scrub; keeping the kernel's last
+      lines across a panic (pstore).
 
 ---
 
