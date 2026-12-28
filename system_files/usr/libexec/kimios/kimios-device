@@ -7,6 +7,8 @@ it. Registering writes /etc/kimios/devices/<id>.json and a udev rule that gives 
 alone (taken from the signed-in session), at /dev/kimios/<id>. Agents cannot do this: it needs sudo.
 
   kimios-device template                 a datasheet to start from (a fridge-like example)
+  kimios-device monitor                  the registration of the external monitor that is connected (0.22.0): save it,
+                                         read its limits, then register it
   kimios-device check FILE               what is wrong with a registration file, if anything
   sudo kimios-device register FILE       register (or update) the device; the envelope picks it up in seconds
   sudo kimios-device unregister ID       remove it (its port goes back to the session)
@@ -42,6 +44,35 @@ TEMPLATE = {
 }
 
 
+def monitor():
+    """A registration for the first external monitor, from what it says about itself."""
+    found = E.monitors()
+    if not found:
+        sys.exit("No external monitor that can be controlled was found (a dock or an adapter may hide its channel).")
+    m = found[0]
+    port = E.DdcTransport(f"ddc:{m['bus']}")
+    sensors, outputs = {}, {}
+    for code, name in E.VCP.items():
+        try:
+            now, most = port.get(code)
+        except E.EnvelopeError as exc:
+            if code == "10":
+                sys.exit(f"{m['model'] or 'The monitor'}: {exc}")
+            continue
+        key = name.replace(" ", "_")
+        sensors[key] = {"unit": "of " + str(most), "about": f"{name} (VCP {code}), as the monitor reports it", "valid": [0, most], "setpoints": [0, most]}
+        outputs[key] = {"type": "level", "about": f"{name} (VCP {code})", "min": 10 if code == "10" else 0, "max": most, "safe": now, "rest": "hold",
+                        "max_rate_per_s": max(1, most // 5)}
+    slug = "".join(c if c.isalnum() else "-" for c in (m["model"] or m["maker"]).lower()).strip("-")
+    while "--" in slug:
+        slug = slug.replace("--", "-")
+    return {"id": slug if slug[:1].isalpha() else "monitor-" + slug, "monitor": {k: m[k] for k in ("maker", "product", "serial")},
+            "datasheet": {"model": f"{m['model'] or m['maker'] + ' ' + m['product']} (monitor, DDC/CI)", "kind": "display", "risk": "low",
+                          "about": "An external monitor over its cable's DDC/CI channel. " + E.DDC_HELP + " A level takes effect in under a second. "
+                                   "Its memory wears with writes: change it when there is a reason, not all the time.",
+                          "sensors": sensors, "outputs": outputs, "trips": [], "stale_s": 120, "default": {"about": "stays as it is", "period_s": 10, "loops": []}}}
+
+
 def load(path):
     try:
         return json.loads(Path(path).read_text())
@@ -53,7 +84,7 @@ def problems(reg):
     errs = []
     if not E.NAME.match(str(reg.get("id", "")).replace("-", "_")):
         errs.append("id: lower-case letters, digits, - and _")
-    if not (reg.get("match") or {}).get("vendor_id") and not reg.get("port"):
+    if not (reg.get("match") or {}).get("vendor_id") and not reg.get("port") and not (reg.get("monitor") or {}).get("maker"):
         errs.append("match: {vendor_id, product_id, serial} of its USB device (see Devices in KimiLM), or port")
     ds = dict(reg.get("datasheet") or {})
     ds.setdefault("id", reg.get("id"))
@@ -69,13 +100,13 @@ def write_rules(folder):
             rule = E.udev_rule(json.loads(f.read_text()))
         except (OSError, ValueError):
             continue
-        if rule:
+        if rule and rule not in lines:
             lines.append(rule)
     RULES.parent.mkdir(parents=True, exist_ok=True)
     RULES.write_text("\n".join(lines) + "\n")
     if os.environ.get("KIMIOS_NO_UDEVADM") != "1":
         subprocess.run(["udevadm", "control", "--reload"], check=False)
-        subprocess.run(["udevadm", "trigger", "--subsystem-match=tty"], check=False)
+        subprocess.run(["udevadm", "trigger", "--subsystem-match=tty", "--subsystem-match=i2c-dev"], check=False)
 
 
 def main(argv):
@@ -86,6 +117,9 @@ def main(argv):
     folder = E.REAL_DIR
     if cmd == "template":
         print(json.dumps(TEMPLATE, indent=1, ensure_ascii=False))
+        return 0
+    if cmd == "monitor":
+        print(json.dumps(monitor(), indent=1, ensure_ascii=False))
         return 0
     if cmd == "check":
         errs = problems(load(rest[0]))
