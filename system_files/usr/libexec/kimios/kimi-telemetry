@@ -5,6 +5,7 @@ KimiLM reads the processor, memory, network and disks itself. A user program can
   - how busy an Intel GPU is (its i915 performance counters need CAP_PERFMON; without them only the clock is seen),
   - processor and graphics power from RAPL (energy_uj is readable by root only since Linux 5.10),
 and it is simpler to read here, once for everyone:
+  - the energy those meters counted since the service started, in joules (0.21.0: what a piece of work took),
   - fans, slowing down for heat (thermal throttle counters), the CPU package temperature,
   - KimiLM's memory slice (kimilm.slice: in use, high and max), battery draw.
 
@@ -55,11 +56,14 @@ class Rapl:
             name = read(z / "name")
             if not name or not (z / "energy_uj").exists():
                 continue
-            key = {"core": "core", "uncore": "gpu", "dram": "dram"}.get(name, "package" if name.startswith("package") else None)
+            key = {"core": "core", "uncore": "gpu", "dram": "dram", "psys": "psys"}.get(name, "package" if name.startswith("package") else None)
             if key is None:
                 continue
             self.zones.setdefault(key, []).append((z, num(read(z / "max_energy_range_uj")) or 2 ** 32))
         self.last = {}
+        # 0.21.0: joules since this service started. A reader that takes two of these has the energy between them
+        # exactly, however often it looks; watts read once a second would have to be added up.
+        self.joules = {}
 
     def watts(self, now):
         out = {}
@@ -77,6 +81,7 @@ class Rapl:
                 d = e - prev[0]
                 if d < 0:
                     d += wrap
+                self.joules[key] = self.joules.get(key, 0.0) + d / 1e6
                 dt = now - prev[1]
                 if dt > 0:
                     total += d / 1e6 / dt
@@ -260,6 +265,7 @@ class Sampler:
         self.rapl = Rapl(root)
         self.gpus = Gpus(root)
         self.throttle = Throttle(root)
+        self.started = f"{read(root / 'proc/sys/kernel/random/boot_id') or ''}:{time.time():.0f}"
 
     def sample(self, now=None):
         now = now if now is not None else time.monotonic()
@@ -268,6 +274,9 @@ class Sampler:
         out["power_cpu_w"] = w.get("package")
         out["power_gpu_w"] = w.get("gpu")
         out["power_dram_w"] = w.get("dram")
+        out["power_platform_w"] = w.get("psys")          # the whole board, where the processor meters it
+        if self.rapl.joules:
+            out["energy"] = {"since": self.started, **{f"{k}_j": round(v, 3) for k, v in self.rapl.joules.items()}}
         out["gpus"] = self.gpus.read(now)
         fans, cpu_temp = hwmon(self.root)
         out["fan_rpm"] = max(fans) if fans else None

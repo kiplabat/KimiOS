@@ -450,6 +450,9 @@ outside KimiOS:
   - 0.20.0 (with KimiLM 2.59.0): `tesseract` with English is in the image, so that KimiLM can read scanned PDFs
     added to a project's knowledge files with nothing to install (other languages: `tesseract-langpack-*`). A
     stray Python package committed at the root of the repository was removed, and `*.whl` is ignored.
+  - 0.21.0 (with KimiLM 2.60.0): `kimi-telemetry` also writes the energy the processor's meters (RAPL) counted since
+    it started, in joules: package, memory, graphics and, where the processor has it, the whole platform. KimiLM takes
+    the energy of each piece of work from two readings of it.
 
 ---
 
