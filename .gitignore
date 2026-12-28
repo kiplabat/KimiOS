@@ -3,3 +3,5 @@ __pycache__/
 output/
 *.iso
 *.qcow2
+# a downloaded package has no place here (one was committed by accident before 0.20.0)
+*.whl

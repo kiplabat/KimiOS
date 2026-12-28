@@ -15,6 +15,7 @@ PACKAGES=(
   ddcutil                           # an external display's brightness and input (DDC/CI)
   btrfs-progs                       # 0.11.0: snapshots of the home folder before risky actions (kimi-snapshot)
   smartmontools                     # 0.19.0: what the drives report about themselves (kimi-health)
+  tesseract tesseract-langpack-eng  # 0.20.0: reads scanned pages for KimiLM's knowledge files (other languages: tesseract-langpack-*)
 )
 if [[ "${PROFILE}" == desktop ]]; then
   PACKAGES+=(cage)                  # kiosk Wayland compositor for the KimiOS session
