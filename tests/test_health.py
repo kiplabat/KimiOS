@@ -249,9 +249,9 @@ class ShippedTest(unittest.TestCase):
         self.assertIn(health["checked_minutes_ago"], (9, 10))
         self.assertIn("copy what matters to another drive now", health["advice"])
         self.assertIn("drive health", mcp.TOOLS["system_status"][1])
-        self.assertEqual(mcp.VERSION, "0.19.0")
+        self.assertEqual(mcp.VERSION, "0.20.0")
         plugin = json.loads((REPO / "system_files/usr/share/kimilm/plugins/kimios/plugin.json").read_text())
-        self.assertEqual(plugin["version"], "0.19.0")
+        self.assertEqual(plugin["version"], "0.20.0")
 
 
 if __name__ == "__main__":

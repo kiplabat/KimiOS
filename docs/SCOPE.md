@@ -447,6 +447,9 @@ outside KimiOS:
       writes saved (S, U, B) instead of by the power button.
     - Not yet: KimiLM showing a `drive_health` problem by itself; a periodic scrub; keeping the kernel's last
       lines across a panic (pstore).
+  - 0.20.0 (with KimiLM 2.59.0): `tesseract` with English is in the image, so that KimiLM can read scanned PDFs
+    added to a project's knowledge files with nothing to install (other languages: `tesseract-langpack-*`). A
+    stray Python package committed at the root of the repository was removed, and `*.whl` is ignored.
 
 ---
 
