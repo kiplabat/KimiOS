@@ -80,6 +80,9 @@ class TelemetryTest(unittest.TestCase):
         put(self.root / "sys/devices/system/cpu/cpu1/thermal_throttle/package_throttle_count", "5\n")
         out = s.sample(now=102.0)
         self.assertEqual(out["power_cpu_w"], 6.0)
+        self.assertEqual({k: v for k, v in out["energy"].items() if k != "since"}, {"package_j": 12.0, "gpu_j": 4.0})   # 0.21.0
+        put(self.root / "sys/class/powercap/intel-rapl:0/energy_uj", "14500000\n")
+        self.assertEqual(s.sample(now=103.0)["energy"]["package_j"], 13.5)                  # it goes on from there
         self.assertEqual(out["power_gpu_w"], 2.0)
         self.assertEqual(out["temp_cpu"], 71.0)
         self.assertEqual(out["fan_rpm"], 3100)
