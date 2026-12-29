@@ -107,6 +107,92 @@ class PortTransport:
             self.fd = None
 
 
+# 0.22.0: monitors. What the guard may touch of one, by its VCP code; nothing else is sent, whatever a driver says
+# (a monitor can also be switched off, moved to another input or reset over the same channel).
+VCP = {"10": "brightness", "12": "contrast", "62": "speaker volume"}
+DDC_HELP = "GET <code> -> VCP <code> C <now> <most>; SET <code> <value> -> OK <value>. Codes: " + ", ".join(f"{k} {v}" for k, v in VCP.items())
+
+
+class DdcTransport:
+    """An external monitor over its cable's DDC/CI channel (ddcutil), as a device that answers lines of text.
+    A value the monitor already has is not written again (its memory wears), and writes are at least a second apart."""
+
+    GAP = 1.0
+
+    def __init__(self, port, run=None):
+        self.bus = port.split(":", 1)[1]
+        self.run = run or self._ddcutil
+        self.lock, self.wrote = threading.Lock(), 0.0
+
+    @staticmethod
+    def _ddcutil(*args):
+        import subprocess
+        try:
+            p = subprocess.run([os.environ.get("KIMIOS_DDCUTIL", "ddcutil"), "--noconfig", *args], capture_output=True, text=True, timeout=12)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise EnvelopeError(f"the monitor did not answer: {exc}") from None
+        if p.returncode:
+            raise EnvelopeError("the monitor did not answer: " + ((p.stderr or p.stdout).strip().splitlines() or ["no reason given"])[-1][:200]
+                                + " (is DDC/CI switched on in its menu?)")
+        return p.stdout
+
+    def get(self, code):
+        m = re.search(rf"^VCP {code} C (\d+) (\d+)", self.run("--bus", self.bus, "getvcp", code, "--terse"), re.M | re.I)
+        if not m:
+            raise EnvelopeError(f"the monitor has no {VCP[code]} to read")
+        return int(m.group(1)), int(m.group(2))
+
+    def exchange(self, text, multiline=False):
+        words = text.split()
+        if words[:1] in (["HELP"], ["*IDN?"]):
+            return DDC_HELP
+        if len(words) not in (2, 3) or words[0] not in ("GET", "SET") or words[1] not in VCP or (words[0] == "SET") != (len(words) == 3):
+            return "ERR " + DDC_HELP
+        with self.lock:
+            now, most = self.get(words[1])
+            if words[0] == "GET":
+                return f"VCP {words[1]} C {now} {most}"
+            if not re.fullmatch(r"\d{1,5}", words[2]) or int(words[2]) > most:
+                return f"ERR 0 to {most}"
+            if int(words[2]) != now:
+                time.sleep(max(0.0, self.wrote + self.GAP - time.monotonic()))
+                self.run("--bus", self.bus, "setvcp", words[1], words[2])       # ddcutil reads it back and fails if it did not take
+                self.wrote = time.monotonic()
+            return f"OK {words[2]}"
+
+    def close(self):
+        pass
+
+
+def edid(data):
+    """{maker, product, model, serial} from a screen's EDID, or None."""
+    if len(data) < 128 or data[:8] != b"\x00\xff\xff\xff\xff\xff\xff\x00":
+        return None
+    n = data[8] << 8 | data[9]
+    out = {"maker": "".join(chr(64 + (n >> s & 31)) for s in (10, 5, 0)), "product": f"{data[11] << 8 | data[10]:04x}", "model": "", "serial": ""}
+    for at in (54, 72, 90, 108):
+        block = data[at:at + 18]
+        if block[:3] == b"\0\0\0" and block[3] in (0xFC, 0xFF):
+            out["model" if block[3] == 0xFC else "serial"] = block[5:18].split(b"\n")[0].decode("ascii", "replace").strip()
+    return out
+
+
+def monitors(root=None):
+    """The monitors connected now: [{maker, product, model, serial, connector, bus}]. Read from the kernel; nothing is
+    asked of the monitor."""
+    out = []
+    for con in sorted((Path(root or DEV_ROOT) / "sys/class/drm").glob("card*-*")):
+        try:
+            who = edid((con / "edid").read_bytes())
+        except OSError:
+            continue
+        link = con / "ddc"
+        bus = link.resolve().name if link.exists() else next((p.name for p in sorted(con.glob("i2c-*"))), "")
+        if who and re.fullmatch(r"i2c-\d+", bus) and not re.search(r"-(eDP|LVDS|DSI)-", con.name):
+            out.append({**who, "connector": con.name.split("-", 1)[1], "bus": bus.split("-")[1]})
+    return out
+
+
 class DirectTransport:
     """A simulated device in the same process (tests)."""
 
@@ -159,6 +245,8 @@ def check_datasheet(ds):
                     errs.append(f"output {k}: safe must be between min and max")
             except (TypeError, ValueError):
                 errs.append(f"output {k}: min, max and safe are numbers")
+        if v.get("rest") not in (None, "safe", "hold") or (v.get("rest") == "hold" and k not in sensors):
+            errs.append(f"output {k}: rest is safe or hold; hold needs a sensor of the same name that reads it back")
         for lim in ("min_on_s", "min_off_s", "max_starts_per_hour", "max_rate_per_s"):
             if lim in v and not (isinstance(v[lim], (int, float)) and v[lim] >= 0):
                 errs.append(f"output {k}: {lim} is a number ≥ 0")
@@ -179,6 +267,9 @@ def resolve_port(reg, root=None):
     """Where a registered real device is now: /dev/kimios/<id> (made by its udev rule), else its port, else a
     serial port whose USB device matches (vendor, product, serial). None when it is not plugged in."""
     root = Path(root or DEV_ROOT)
+    if reg.get("monitor"):                                  # 0.22.0: found by what its EDID says, on whatever cable it is
+        want = reg["monitor"]
+        return next((f"ddc:{m['bus']}" for m in monitors(root) if all(not want.get(k) or want[k] == m[k] for k in ("maker", "product", "serial"))), None)
     for cand in (root / "dev/kimios" / reg["id"], Path(str(reg.get("port") or "/nonexistent"))):
         if cand.exists():
             return str(cand)
@@ -204,6 +295,9 @@ def resolve_port(reg, root=None):
 
 def udev_rule(reg):
     """The rule that gives a registered device's port to the envelope alone (not the signed-in session)."""
+    if reg.get("monitor"):
+        # the channels screens are on are opened to the guard too; the signed-in user keeps theirs (KimiLM's Display panel)
+        return 'SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", GROUP="kimi-envelope", MODE="0660"'
     m = reg.get("match") or {}
     if not m.get("vendor_id") or not m.get("product_id"):
         return None
@@ -576,7 +670,12 @@ class DeviceRun:
             self.last_tick = now
             fresh = self._read(now)
             # outputs no loop drives rest at their safe value (a stopped heater is off, not left where it was)
-            requests = {o: float(s.get("safe", 0)) for o, s in (self.ds.get("outputs") or {}).items()}
+            # (0.22.0: or, when the datasheet says "rest": "hold", where they are, also when a person moved them by hand)
+            requests = {o: float(fresh[o] if s.get("rest") == "hold" and fresh.get(o) is not None else s.get("safe", 0))
+                        for o, s in (self.ds.get("outputs") or {}).items()}
+            for o, s in (self.ds.get("outputs") or {}).items():
+                if s.get("rest") == "hold" and fresh.get(o) is not None:
+                    self.guard.state[o]["value"] = float(fresh[o])      # limits count from where it really is
             if self.experiment:
                 requests = self._experiment_step(now, fresh)
             elif self.mode == "custom":
@@ -689,7 +788,7 @@ class Envelope:
         self.devices = {}               # id -> {"datasheet", "port", "transport"}
         self.runs = {}                  # id -> DeviceRun
         self.lock = threading.RLock()
-        self.make_transport = transport or (lambda reg: PortTransport(reg["port"]))
+        self.make_transport = transport or (lambda reg: DdcTransport(reg["port"]) if str(reg["port"]).startswith("ddc:") else PortTransport(reg["port"]))
         self.problems = {}              # 0.11.0: what keeps devices from being listed or run: key -> sentence
 
     def problem(self, key, text=None):

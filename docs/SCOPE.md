@@ -453,6 +453,11 @@ outside KimiOS:
   - 0.21.0 (with KimiLM 2.60.0): `kimi-telemetry` also writes the energy the processor's meters (RAPL) counted since
     it started, in joules: package, memory, graphics and, where the processor has it, the whole platform. KimiLM takes
     the energy of each piece of work from two readings of it.
+  - 0.22.0: the first real device a person is likely to have: an external monitor joins the guard over its DDC/CI
+    channel. `kimios-device monitor` writes its registration from what the monitor says about itself; a person reads
+    the limits and registers it with sudo. The guard can read and set brightness, contrast and speaker volume, and
+    nothing else of it, whatever a driver asks. Outputs may rest where they are (`"rest": "hold"`), so the monitor's
+    own buttons still work.
 
 ---
 
